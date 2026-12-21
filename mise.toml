@@ -1,2 +1,8 @@
 [tools]
 rust = "latest"
+
+[env]
+_.path = { path = ["{{ exec(command='cargo run -- path --local') }}"], tools = true }
+
+[_.cmdshim.acme]
+run = ["echo", "i am acme!"]
