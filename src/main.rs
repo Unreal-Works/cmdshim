@@ -27,6 +27,9 @@ enum CliCommand {
         /// Explicit mise.toml path. Otherwise searches upward from the current directory.
         #[arg(long)]
         config: Option<PathBuf>,
+        /// Put shims in a stable .cmdshim directory beside the config file.
+        #[arg(long)]
+        local: bool,
     },
     /// Execute a configured shim command.
     Exec {
@@ -83,12 +86,12 @@ fn main() {
 fn real_main() -> Result<i32> {
     let cli = Cli::parse();
     match cli.command {
-        CliCommand::Path { config } => {
+        CliCommand::Path { config, local } => {
             let config_path = resolve_config(config.as_deref())?;
             let text = fs::read_to_string(&config_path)
                 .with_context(|| format!("failed to read {}", config_path.display()))?;
             let parsed = parse_config(&text, &config_path)?;
-            let out = materialize(&config_path, &text, &parsed)?;
+            let out = materialize(&config_path, &text, &parsed, local)?;
             println!("{}", out.display());
             Ok(0)
         }
@@ -165,14 +168,22 @@ fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn materialize(config_path: &Path, config_text: &str, cfg: &Config) -> Result<PathBuf> {
-    let root = cache_root()?;
+fn materialize(
+    config_path: &Path,
+    config_text: &str,
+    cfg: &Config,
+    local: bool,
+) -> Result<PathBuf> {
     let current_exe = env::current_exe().context("failed to determine cmdshim executable path")?;
     let current_exe = normalize_windows_path(fs::canonicalize(&current_exe).unwrap_or(current_exe));
-    let project_key = short_hash(config_path.to_string_lossy().as_bytes());
-    let dir = root.join(project_key);
+    let dir = if local {
+        local_shim_dir(config_path)?
+    } else {
+        let project_key = short_hash(config_path.to_string_lossy().as_bytes());
+        cache_root()?.join(project_key)
+    };
     fs::create_dir_all(&dir)
-        .with_context(|| format!("failed to create cache directory {}", dir.display()))?;
+        .with_context(|| format!("failed to create shim directory {}", dir.display()))?;
 
     let mut state_hasher = Hasher::new();
     state_hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
@@ -192,6 +203,13 @@ fn materialize(config_path: &Path, config_text: &str, cfg: &Config) -> Result<Pa
     Ok(dir)
 }
 
+fn local_shim_dir(config_path: &Path) -> Result<PathBuf> {
+    Ok(config_path
+        .parent()
+        .context("configuration file has no parent directory")?
+        .join(".cmdshim"))
+}
+
 fn all_shims_exist(dir: &Path, cfg: &Config) -> bool {
     cfg.cmdshim
         .keys()
@@ -199,7 +217,7 @@ fn all_shims_exist(dir: &Path, cfg: &Config) -> bool {
 }
 
 fn regenerate(dir: &Path, config_path: &Path, cmdshim_exe: &Path, cfg: &Config) -> Result<()> {
-    // This hashed directory is private to cmdshim; replace its generated files in place.
+    // This directory is private to cmdshim; replace its generated files in place.
     if dir.is_dir() {
         for entry in
             fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))?
@@ -399,6 +417,14 @@ mod tests {
         assert_eq!(
             expand("{{config_root}}/Cargo.toml", p),
             "/tmp/project/Cargo.toml"
+        );
+    }
+
+    #[test]
+    fn local_shims_live_beside_the_config_in_a_hidden_directory() {
+        assert_eq!(
+            local_shim_dir(Path::new("/work/project/mise.toml")).unwrap(),
+            PathBuf::from("/work/project/.cmdshim")
         );
     }
 

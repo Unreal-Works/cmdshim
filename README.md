@@ -36,11 +36,11 @@ Arguments supplied to the shim are appended to `run`.
 ## Commands
 
 ```text
-cmdshim path [--config path/to/mise.toml]
+cmdshim path [--config path/to/mise.toml] [--local]
 cmdshim exec [--config path/to/mise.toml] <name> [--] [args...]
 ```
 
-`cmdshim path` searches upward for `mise.toml` or `.mise.toml`, materializes wrappers in the cache, and prints only the shim directory to stdout.
+`cmdshim path` searches upward for `mise.toml` or `.mise.toml`, materializes wrappers, and prints only the shim directory to stdout. By default wrappers are stored in the cache. Use `cmdshim path --local` to store them in `.cmdshim` beside the config file for a predictable project-local path. Add `.cmdshim/` to your project's `.gitignore` if you use this option.
 
 Generated wrappers dispatch back to the exact `cmdshim` executable that generated them, passing the absolute config path. Command execution therefore does not depend on the caller's current directory or a later `PATH` lookup for `cmdshim`.
 
@@ -53,7 +53,7 @@ Resolution order:
 3. `$XDG_CACHE_HOME/cmdshim`
 4. `$HOME/.cache/cmdshim`
 
-Each configuration file gets a stable hashed directory. Wrappers are regenerated when the config contents, cmdshim version, or cmdshim executable path changes.
+By default, each configuration file gets a stable hashed directory. Wrappers are regenerated when the config contents, cmdshim version, or cmdshim executable path changes. The `--local` option bypasses the cache and places wrappers beside the config instead.
 
 ## Configuration
 
